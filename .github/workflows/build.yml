@@ -1,0 +1,844 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.5
+      - name: Proje dosyalarini olustur
+        run: |
+          mkdir -p app/src/main/java/com/xtech/iosstatusbar app/src/main/res/values app/src/main/res/xml app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26 app/src/main/assets
+          # Font: once depo ana klasorunden, yoksa depodaki zip dosyalarinin icinden al
+          F=app/src/main/assets/SFProDisplay-Bold.ttf
+          if [ -f SFProDisplay-Bold.ttf ]; then cp SFProDisplay-Bold.ttf $F; fi
+          if [ ! -s $F ]; then
+            for z in *.zip; do
+              [ -f "$z" ] || continue
+              if unzip -l "$z" 2>/dev/null | grep -q SFProDisplay-Bold.ttf; then
+                unzip -p "$z" '*SFProDisplay-Bold.ttf' > $F && break
+              fi
+            done
+          fi
+          if [ -s $F ]; then echo 'SF Pro fontu eklendi'; else rm -f $F; echo 'UYARI: font bulunamadi, standart kalin yazi kullanilacak'; fi
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "IosStatusBar"
+          include(":app")
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
+          }
+          EOF
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+          android {
+              namespace 'com.xtech.iosstatusbar'
+              compileSdk 34
+              defaultConfig { applicationId "com.xtech.iosstatusbar"; minSdk 26; targetSdk 34; versionCode 1; versionName "1.0" }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+              kotlinOptions { jvmTarget = '17' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+              <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+              <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING"/>
+              <application android:label="iOS Status Bar" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <service android:name=".StatusBarService" android:exported="false" android:foregroundServiceType="specialUse">
+                      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="status bar overlay"/>
+                  </service>
+                  <service android:name=".BarAccessibilityService" android:exported="true"
+                      android:label="iOS Status Bar" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService"/>
+                      </intent-filter>
+                      <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_config"/>
+                  </service>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/res/values/colors.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_bg">#1C1C1E</color>
+          </resources>
+          EOF
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="acc_desc">iOS tarzı durum çubuğunu kilit ekranında da gösterir. Ekrandaki hiçbir içeriği okumaz.</string>
+          </resources>
+          EOF
+          cat > app/src/main/res/xml/accessibility_config.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:notificationTimeout="100"
+              android:canRetrieveWindowContent="false"
+              android:description="@string/acc_desc" />
+          EOF
+          cat > app/src/main/res/drawable/ic_launcher_foreground.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:strokeColor="#FFFFFF"
+                  android:strokeAlpha="0.65"
+                  android:strokeWidth="3"
+                  android:pathData="M33,40 H69 A9,9 0 0 1 78,49 V59 A9,9 0 0 1 69,68 H33 A9,9 0 0 1 24,59 V49 A9,9 0 0 1 33,40 Z" />
+              <path
+                  android:fillColor="#30D158"
+                  android:pathData="M34,45 H57 A5,5 0 0 1 62,50 V58 A5,5 0 0 1 57,63 H34 A5,5 0 0 1 29,58 V50 A5,5 0 0 1 34,45 Z" />
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:fillAlpha="0.65"
+                  android:pathData="M82,51 H83 A2,2 0 0 1 85,53 V55 A2,2 0 0 1 83,57 H82 Z" />
+          </vector>
+          EOF
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+          cat > app/src/main/java/com/xtech/iosstatusbar/IosStatusBarView.kt <<'EOF'
+          package com.xtech.iosstatusbar
+
+          import android.content.Context
+          import android.graphics.*
+          import android.os.Build
+          import android.view.View
+
+          class IosStatusBarView(ctx: Context) : View(ctx) {
+              var timeText = ""
+              var battery = 100
+              var charging = false
+              var saver = false
+              var wifiLevel = -1          // -1: yok, 0..2
+              var signal = 4
+              var netType = ""
+              var showPct = false
+              var recording = false
+              var inCall = false
+              var micOn = false
+              var camOn = false
+              var netWithWifi = false
+              var samsung = false
+              var wifiBand = ""
+              var showBand = true
+              var ringer = 2          // 0 sessiz, 1 titreşim, 2 normal
+              var dataDown = false
+              var dataUp = false
+              var leftMargin = 36f
+              var rightMargin = 30f
+              var timeSize = 15.5f
+              var gapScale = 1f
+              var iconScale = 0.95f
+              var textColor = Color.WHITE
+              private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val clip = Path()
+              private val bolt = Path()
+              // Tüm yazılar (saat, şebeke, pil yüzdesi) SF Pro Display Bold ile çizilir
+              private val sfBold: Typeface by lazy {
+                  try { Typeface.createFromAsset(context.assets, "SFProDisplay-Bold.ttf") }
+                  catch (e: Exception) { if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 800, false) else Typeface.DEFAULT_BOLD }
+              }
+              private fun dp(v: Float) = v * resources.displayMetrics.density
+              private fun u(v: Float) = dp(v) * iconScale
+              private fun g(v: Float) = u(v) * gapScale   // gruplar arası boşluk
+
+
+              private val ring = Path()
+              // Wi-Fi çizgisi: iç ve dış yarıçap arası halka dilimi (düz uçlu, iOS gibi)
+              private fun drawRing(c: Canvas, cx: Float, cy: Float, ri: Float, ro: Float, alpha: Int) {
+                  val ins = u(0.8f)   // yuvarlak köşe için içeri çek + aynı kalınlıkta kontur
+                  ring.reset()
+                  ring.arcTo(RectF(cx - (ro - ins), cy - (ro - ins), cx + (ro - ins), cy + (ro - ins)), 225f, 90f)
+                  ring.arcTo(RectF(cx - (ri + ins), cy - (ri + ins), cx + (ri + ins), cy + (ri + ins)), 315f, -90f)
+                  ring.close()
+                  p.style = Paint.Style.FILL_AND_STROKE; p.strokeWidth = ins * 2; p.strokeJoin = Paint.Join.ROUND
+                  p.color = textColor; p.alpha = alpha
+                  c.drawPath(ring, p)
+                  p.strokeJoin = Paint.Join.MITER
+              }
+
+              private fun drawBolt(c: Canvas, cx: Float, cy: Float, w: Float, h: Float, color: Int) {
+                  val l = cx - w / 2; val t = cy - h / 2
+                  bolt.reset()
+                  bolt.moveTo(l + w * 0.62f, t); bolt.lineTo(l + w * 0.05f, t + h * 0.56f); bolt.lineTo(l + w * 0.46f, t + h * 0.56f)
+                  bolt.lineTo(l + w * 0.34f, t + h); bolt.lineTo(l + w * 0.95f, t + h * 0.38f); bolt.lineTo(l + w * 0.54f, t + h * 0.38f)
+                  bolt.close()
+                  p.style = Paint.Style.FILL; p.color = color; p.alpha = 255
+                  c.drawPath(bolt, p)
+              }
+
+              override fun onDraw(c: Canvas) {
+                  // Arka plan tamamen şeffaf
+                  val cy = height / 2f
+                  val bold = sfBold
+                  val inverse = if (textColor == Color.WHITE) Color.BLACK else Color.WHITE
+
+                  // Saat (ekran kaydında kırmızı, görüşmede yeşil hap)
+                  p.style = Paint.Style.FILL; p.typeface = bold; p.textSize = dp(timeSize); p.textAlign = Paint.Align.LEFT
+                  val tx = dp(leftMargin)
+                  val ty = cy - (p.fontMetrics.ascent + p.fontMetrics.descent) / 2f
+                  val pill = recording || inCall
+                  if (pill) {
+                      val padH = dp(10f); val tw = p.measureText(timeText)
+                      val ph = (height * 0.82f).coerceAtMost(dp(26f))
+                      p.color = if (recording) Color.rgb(255, 59, 48) else Color.rgb(48, 209, 88); p.alpha = 255
+                      c.drawRoundRect(tx - padH, cy - ph / 2, tx + tw + padH, cy + ph / 2, ph / 2, ph / 2, p)
+                  }
+                  p.color = if (pill) Color.WHITE else textColor; p.alpha = 255
+                  c.drawText(timeText, tx, ty, p)
+                  if (samsung) { drawSamsung(c, cy); return }
+
+                  var x = width - dp(rightMargin)
+
+                  // Pil ucu: gövdeden ayrı küçük yuvarlak nokta
+                  val nub = u(1.8f); val gap = u(2f)
+                  x -= nub
+                  p.style = Paint.Style.FILL; p.color = textColor; p.alpha = 130
+                  c.drawRoundRect(x, cy - u(2.2f), x + nub, cy + u(2.2f), nub, nub, p)
+                  x -= gap
+
+                  // Pil
+                  val fillColor = when {
+                      charging -> Color.rgb(48, 209, 88)
+                      saver -> Color.rgb(255, 214, 10)
+                      battery <= 20 -> Color.rgb(255, 69, 58)
+                      else -> textColor
+                  }
+                  val bw = if (showPct) u(29f) else u(27f)
+                  val bh = if (showPct) u(14.5f) else u(13f)
+                  val r = RectF(x - bw, cy - bh / 2, x, cy + bh / 2)
+                  val frac = battery.coerceIn(0, 100) / 100f
+                  if (showPct) {
+                      // iOS 26 yüzdeli: çerçevesiz hap, dolu kısım düz kesimli, sayı içinde
+                      val cr = bh * 0.4f
+                      clip.reset(); clip.addRoundRect(r, cr, cr, Path.Direction.CW)
+                      c.save(); c.clipPath(clip)
+                      p.style = Paint.Style.FILL; p.color = textColor; p.alpha = 90
+                      c.drawRect(r, p)
+                      if (frac > 0f) {
+                          p.color = fillColor; p.alpha = 255
+                          c.drawRect(r.left, r.top, r.left + r.width() * frac, r.bottom, p)
+                      }
+                      c.restore()
+                      p.style = Paint.Style.FILL; p.alpha = 255
+                      p.color = if (frac >= 0.5f) (if (textColor == Color.WHITE) Color.rgb(60, 60, 60) else Color.rgb(235, 235, 235)) else textColor
+                      p.typeface = bold; p.textSize = u(10.5f); p.textAlign = Paint.Align.CENTER
+                      c.drawText(battery.toString(), r.centerX(), cy - (p.fontMetrics.ascent + p.fontMetrics.descent) / 2f, p)
+                  } else {
+                      // Normal: ince çerçeve + içinde seviyeye göre dolu kısım
+                      val sw = u(1.3f)
+                      p.style = Paint.Style.STROKE; p.strokeWidth = sw; p.color = textColor; p.alpha = 150
+                      c.drawRoundRect(RectF(r.left + sw / 2, r.top + sw / 2, r.right - sw / 2, r.bottom - sw / 2), u(5f), u(5f), p)
+                      val pad = u(1.7f)
+                      val ri = RectF(r.left + pad, r.top + pad, r.right - pad, r.bottom - pad)
+                      val rad = ri.height() * 0.4f
+                      if (frac > 0f) {
+                          val fw = maxOf(ri.width() * frac, ri.height() * 0.4f)   // az şarjda çizgi değil, yuvarlak kısa çubuk
+                          val cr = minOf(rad, fw * 0.42f)
+                          p.style = Paint.Style.FILL; p.color = fillColor; p.alpha = 255
+                          c.drawRoundRect(ri.left, ri.top, ri.left + fw, ri.bottom, cr, cr, p)
+                      }
+                      if (charging) drawBolt(c, r.centerX(), cy, u(6f), u(9.5f), Color.WHITE)
+                  }
+                  x = r.left - g(6f)
+                  if (showPct && charging) {
+                      drawBolt(c, x - u(2.5f), cy, u(5f), u(8.5f), Color.rgb(48, 209, 88))
+                      x -= g(8f)
+                  }
+
+                  // Wi-Fi: ters üçgen nokta + 2 çizgi / yoksa şebeke türü
+                  if (wifiLevel >= 0) {
+                      val cx = x - u(8.7f); val by = cy + u(6.1f)
+                      p.color = textColor; p.style = Paint.Style.FILL; p.alpha = 255
+                      // ters üçgen nokta (dilim)
+                      val ins = u(0.8f); val wc = by - ins; val wr = u(2.8f)
+                      p.style = Paint.Style.FILL_AND_STROKE; p.strokeWidth = ins * 2; p.strokeJoin = Paint.Join.ROUND
+                      c.drawArc(RectF(cx - wr, wc - wr, cx + wr, wc + wr), 225f, 90f, true, p)
+                      p.strokeJoin = Paint.Join.MITER
+                      // iki kalın çizgi (halka dilimi)
+                      drawRing(c, cx, by, u(5.4f), u(8.2f), if (wifiLevel >= 1) 255 else 80)
+                      drawRing(c, cx, by, u(9.4f), u(12.2f), if (wifiLevel >= 2) 255 else 80)
+                      p.style = Paint.Style.FILL; p.alpha = 255
+                      x = cx - u(8.7f) - g(5.5f)
+                  }
+                  if (netType.isNotEmpty() && wifiLevel < 0) {   // LTE/5G sadece Wi-Fi kapalıyken
+                      p.color = textColor; p.style = Paint.Style.FILL; p.alpha = 255
+                      p.typeface = bold; p.textSize = u(12.5f); p.textAlign = Paint.Align.RIGHT
+                      c.drawText(netType, x, cy - (p.fontMetrics.ascent + p.fontMetrics.descent) / 2f, p)
+                      x -= p.measureText(netType) + g(6f)
+                  }
+
+                  // Sinyal çubukları
+                  val bwid = u(3.2f); val g2 = u(1.6f)
+                  val hs = floatArrayOf(u(4.2f), u(6.9f), u(9.6f), u(12.3f))
+                  val base = cy + u(6.1f)
+                  var bx = x - (4 * bwid + 3 * g2)
+                  val barsLeft = bx
+                  for (i in 0..3) {
+                      p.style = Paint.Style.FILL; p.color = textColor; p.alpha = if (signal > i) 255 else 80
+                      c.drawRoundRect(bx, base - hs[i], bx + bwid, base, u(1.1f), u(1.1f), p)
+                      bx += bwid + g2
+                  }
+                  // Mikrofon (turuncu) / kamera (yeşil) noktası: pilin sağında
+                  if (camOn || micOn) {
+                      p.style = Paint.Style.FILL; p.alpha = 255
+                      p.color = if (camOn) Color.rgb(48, 209, 88) else Color.rgb(255, 159, 10)
+                      c.drawCircle(width - dp(rightMargin) + u(6.5f), cy, u(3.4f), p)
+                  }
+                  p.alpha = 255
+              }
+
+              // Samsung / One UI tarzı (referans görsele göre oranlandı):
+              // soldan sağa Wi-Fi (nokta + 3 aralıklı yay), 4 ince yuvarlak çubuk, içinde sayı olan geniş kapsül pil
+              private fun drawSamsung(c: Canvas, cy: Float) {
+                  val h = u(14f)                       // en uzun çubuğun yüksekliği (tüm oranların birimi)
+                  val right = width - dp(rightMargin)
+                  val gapG = g(6.2f)                   // gruplar arası boşluk
+                  val base = cy + h / 2f               // çubukların ve Wi-Fi noktasının tabanı
+
+                  // Pil kapsülü
+                  val bh = h * 0.98f; val bw = h * 1.73f
+                  val pillBottom = base - u(1.7f)
+                  val r = RectF(right - bw, pillBottom - bh, right, pillBottom)
+                  val frac = battery.coerceIn(0, 100) / 100f
+                  val fillColor = when {
+                      charging -> Color.rgb(48, 209, 88)
+                      saver -> Color.rgb(255, 214, 10)
+                      battery <= 20 -> Color.rgb(255, 69, 58)
+                      else -> textColor
+                  }
+                  val rr = bh / 2f
+                  clip.reset(); clip.addRoundRect(r, rr, rr, Path.Direction.CW)
+                  c.save(); c.clipPath(clip)
+                  p.style = Paint.Style.FILL; p.color = textColor; p.alpha = 205      // boş kısım: biraz daha soluk
+                  c.drawRect(r, p)
+                  p.color = fillColor; p.alpha = 255                                   // dolu kısım
+                  c.drawRect(r.left, r.top, r.left + r.width() * frac, r.bottom, p)
+                  c.restore()
+                  // sayı (her zaman görünür, koyu gri-mavi)
+                  p.style = Paint.Style.FILL; p.alpha = 255
+                  p.color = if (textColor == Color.WHITE) Color.rgb(96, 125, 139) else Color.rgb(235, 235, 235)
+                  p.typeface = sfBold; p.textSize = bh * 0.73f; p.textAlign = Paint.Align.CENTER
+                  c.drawText(battery.toString(), r.centerX(), r.centerY() - (p.fontMetrics.ascent + p.fontMetrics.descent) / 2f, p)
+
+                  // Sinyal: 4 ince, uçları yuvarlak çubuk
+                  val bwid = h * 0.15f; val bgap = h * 0.15f
+                  val hs = floatArrayOf(h * 0.33f, h * 0.57f, h * 0.79f, h)
+                  val barsLeft = r.left - gapG - (4 * bwid + 3 * bgap)
+                  var bx = barsLeft
+                  for (i in 0..3) {
+                      p.style = Paint.Style.FILL; p.color = textColor; p.alpha = if (signal > i) 255 else 80
+                      c.drawRoundRect(bx, base - hs[i], bx + bwid, base, bwid / 2f, bwid / 2f, p)
+                      bx += bwid + bgap
+                  }
+
+                  // Wi-Fi (nokta + 3 yay + bant) veya mobil veri kutusu (5G / LTE + oklar)
+                  var gl = barsLeft                       // şu ana kadarki en sol kenar
+                  if (wifiLevel >= 0) {
+                      val dr = h * 0.095f
+                      val band = if (showBand) wifiBand else ""
+                      p.typeface = sfBold; p.textSize = h * 0.5f
+                      val bandW = if (band.isEmpty()) 0f else p.measureText(band) + h * 0.06f
+                      val cx = barsLeft - gapG - bandW - h * 0.64f
+                      val by = base - dr
+                      p.style = Paint.Style.FILL; p.color = textColor; p.alpha = 255
+                      c.drawCircle(cx, by, dr, p)
+                      p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.15f; p.strokeCap = Paint.Cap.ROUND
+                      val radii = floatArrayOf(h * 0.21f, h * 0.51f, h * 0.83f)
+                      for (i in 0..2) {
+                          p.alpha = if (wifiLevel >= i) 255 else 80
+                          c.drawArc(RectF(cx - radii[i], by - radii[i], cx + radii[i], by + radii[i]), 225f, 90f, false, p)
+                      }
+                      if (band.isNotEmpty()) {
+                          p.style = Paint.Style.FILL; p.alpha = 255; p.color = textColor
+                          p.textAlign = Paint.Align.LEFT
+                          c.drawText(band, cx + h * 0.64f + h * 0.06f, by - h * 0.4f, p)
+                      }
+                      p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT; p.alpha = 255
+                      gl = cx - h * 0.64f
+                  } else if (netType.isNotEmpty()) {
+                      p.typeface = sfBold; p.textSize = h * 0.62f
+                      val tw = p.measureText(netType)
+                      val boxH = h * 0.74f
+                      val boxW = maxOf(h * 1.1f, tw + h * 0.34f)
+                      val boxR = barsLeft - gapG
+                      val boxL = boxR - boxW
+                      val boxT = base - h * 1.2f
+                      val sw = h * 0.07f
+                      p.style = Paint.Style.STROKE; p.strokeWidth = sw; p.color = textColor; p.alpha = 255
+                      c.drawRoundRect(RectF(boxL + sw / 2, boxT + sw / 2, boxR - sw / 2, boxT + boxH - sw / 2), h * 0.16f, h * 0.16f, p)
+                      p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
+                      c.drawText(netType, (boxL + boxR) / 2f, boxT + boxH / 2f - (p.fontMetrics.ascent + p.fontMetrics.descent) / 2f, p)
+                      // veri okları: aşağı (indirme) ve yukarı (yükleme), trafik varken parlak
+                      val aTop = boxT + boxH + h * 0.1f; val aBot = base + h * 0.04f
+                      val acx = (boxL + boxR) / 2f
+                      p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.07f; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
+                      p.alpha = if (dataDown) 255 else 110
+                      val dx = acx - h * 0.2f
+                      c.drawLine(dx, aTop, dx, aBot, p)
+                      c.drawLine(dx - h * 0.1f, aBot - h * 0.12f, dx, aBot, p); c.drawLine(dx + h * 0.1f, aBot - h * 0.12f, dx, aBot, p)
+                      p.alpha = if (dataUp) 255 else 110
+                      val ux = acx + h * 0.2f
+                      c.drawLine(ux, aTop, ux, aBot, p)
+                      c.drawLine(ux - h * 0.1f, aTop + h * 0.12f, ux, aTop, p); c.drawLine(ux + h * 0.1f, aTop + h * 0.12f, ux, aTop, p)
+                      p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT; p.alpha = 255
+                      gl = boxL
+                  }
+
+                  // Zil sesi tamamen kapalıysa (sessiz): hoparlör + çizgi simgesi
+                  if (ringer == 0) {   // sadece sessizde göster, titreşimde gösterme
+                      val iw = h * 0.7f; val ih = h * 0.7f
+                      val iL = gl - gapG - iw
+                      val iT = cy - ih / 2f
+                      p.color = textColor; p.alpha = 255
+                      if (ringer == 0) {
+                          val layer = c.saveLayer(iL - h * 0.2f, iT - h * 0.2f, iL + iw + h * 0.2f, iT + ih + h * 0.2f, null)
+                          bolt.reset()
+                          bolt.moveTo(iL, iT + ih * 0.32f); bolt.lineTo(iL + iw * 0.28f, iT + ih * 0.32f); bolt.lineTo(iL + iw * 0.62f, iT + ih * 0.08f)
+                          bolt.lineTo(iL + iw * 0.62f, iT + ih * 0.92f); bolt.lineTo(iL + iw * 0.28f, iT + ih * 0.68f); bolt.lineTo(iL, iT + ih * 0.68f)
+                          bolt.close()
+                          p.style = Paint.Style.FILL
+                          c.drawPath(bolt, p)
+                          p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+                          p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)       // çizginin çevresini boşalt
+                          p.strokeWidth = h * 0.22f
+                          c.drawLine(iL + iw * 0.12f, iT + ih * 0.02f, iL + iw * 0.98f, iT + ih * 0.98f, p)
+                          p.xfermode = null
+                          p.strokeWidth = h * 0.09f
+                          c.drawLine(iL + iw * 0.12f, iT + ih * 0.02f, iL + iw * 0.98f, iT + ih * 0.98f, p)
+                          c.restoreToCount(layer)
+                      } else {
+                          p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.08f; p.strokeCap = Paint.Cap.ROUND
+                          c.drawRoundRect(RectF(iL + iw * 0.3f, iT, iL + iw * 0.7f, iT + ih), h * 0.1f, h * 0.1f, p)
+                          c.drawLine(iL + iw * 0.08f, iT + ih * 0.25f, iL + iw * 0.08f, iT + ih * 0.75f, p)
+                          c.drawLine(iL + iw * 0.92f, iT + ih * 0.25f, iL + iw * 0.92f, iT + ih * 0.75f, p)
+                      }
+                      p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT; p.alpha = 255
+                  }
+
+                  // mikrofon / kamera noktası
+                  if (camOn || micOn) {
+                      p.style = Paint.Style.FILL; p.alpha = 255
+                      p.color = if (camOn) Color.rgb(48, 209, 88) else Color.rgb(255, 159, 10)
+                      c.drawCircle(width - dp(rightMargin) + u(6.5f), cy, u(3.4f), p)
+                  }
+                  p.alpha = 255
+              }
+          }
+          EOF
+          cat > app/src/main/java/com/xtech/iosstatusbar/BarController.kt <<'EOF'
+          package com.xtech.iosstatusbar
+
+          import android.content.*
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.hardware.camera2.CameraManager
+          import android.media.AudioRecordingConfiguration
+          import android.net.TrafficStats
+          import android.media.AudioManager
+          import android.net.ConnectivityManager
+          import android.net.NetworkCapabilities
+          import android.net.wifi.WifiManager
+          import android.os.*
+          import android.telephony.TelephonyManager
+          import android.text.format.DateFormat
+          import android.view.Gravity
+          import android.view.WindowManager
+          import java.text.SimpleDateFormat
+          import java.util.*
+
+          // Çubuğu ekrana koyar ve verileri günceller. type: uygulama overlay'i veya erişilebilirlik overlay'i
+          class BarController(private val ctx: Context, private val type: Int) {
+              private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+              private var view: IosStatusBarView? = null
+              private var lp: WindowManager.LayoutParams? = null
+              private val h = Handler(Looper.getMainLooper())
+              private val tick = object : Runnable { override fun run() { update(); h.postDelayed(this, 2000) } }
+              @Volatile private var recording = false
+              private var recCb: java.util.function.Consumer<Int>? = null
+              private var lastRx = -1L
+              private var lastTx = -1L
+              private val camOpen = HashSet<String>()
+              @Volatile private var micActive = false
+              private val camCb = object : CameraManager.AvailabilityCallback() {
+                  override fun onCameraUnavailable(id: String) { camOpen.add(id); applyDots() }
+                  override fun onCameraAvailable(id: String) { camOpen.remove(id); applyDots() }
+              }
+              private val micCb = object : AudioManager.AudioRecordingCallback() {
+                  override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
+                      micActive = !configs.isNullOrEmpty(); applyDots()
+                  }
+              }
+
+              private fun applyDots() {
+                  val v = view ?: return
+                  val prefs = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                  v.camOn = camOpen.isNotEmpty() || prefs.getBoolean("cam_test", false)
+                  v.micOn = micActive || prefs.getBoolean("mic_test", false)
+                  v.postInvalidate()
+              }
+
+              fun start() {
+                  removeView()
+                  val id2 = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
+                  val sh = if (id2 > 0) ctx.resources.getDimensionPixelSize(id2) else (24 * ctx.resources.displayMetrics.density).toInt()
+                  val lp = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT, sh, type,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                      PixelFormat.TRANSLUCENT
+                  ).apply { gravity = Gravity.TOP or Gravity.START; y = 0 }
+                  this.lp = lp
+                  view = IosStatusBarView(ctx).also { wm.addView(it, lp) }
+                  registerRec()
+                  try { (ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager).registerAvailabilityCallback(camCb, h) } catch (e: Exception) { }
+                  try {
+                      val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                      am.registerAudioRecordingCallback(micCb, h)
+                      micActive = am.activeRecordingConfigurations.isNotEmpty()
+                  } catch (e: Exception) { }
+                  h.removeCallbacks(tick); h.post(tick)
+              }
+
+              fun stop() {
+                  h.removeCallbacks(tick); unregisterRec()
+                  try { (ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager).unregisterAvailabilityCallback(camCb) } catch (e: Exception) { }
+                  try { (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).unregisterAudioRecordingCallback(micCb) } catch (e: Exception) { }
+                  camOpen.clear(); micActive = false
+                  removeView()
+              }
+
+              // Android 15+: ekran kaydı durumu (yansıma ile, eski sürümlerde sessizce atlanır)
+              private fun registerRec() {
+                  if (Build.VERSION.SDK_INT < 35 || recCb != null) return
+                  try {
+                      val cb = java.util.function.Consumer<Int> { st -> recording = (st == 1); view?.postInvalidate() }
+                      val res = wm.javaClass.getMethod("addScreenRecordingCallback",
+                          java.util.concurrent.Executor::class.java, java.util.function.Consumer::class.java)
+                          .invoke(wm, ctx.mainExecutor, cb)
+                      recording = (res as? Int) == 1
+                      recCb = cb
+                  } catch (e: Exception) { }
+              }
+
+              private fun unregisterRec() {
+                  val cb = recCb ?: return
+                  try {
+                      wm.javaClass.getMethod("removeScreenRecordingCallback", java.util.function.Consumer::class.java).invoke(wm, cb)
+                  } catch (e: Exception) { }
+                  recCb = null
+              }
+
+              private fun netName(t: Int): String = when (t) {
+                  20 -> "5G"
+                  13, 19 -> "LTE"
+                  15, 10, 8, 9, 3, 17, 5, 6, 12, 14 -> "3G"
+                  2 -> "E"
+                  1 -> "2G"
+                  else -> ""
+              }
+
+              private fun update() {
+                  val v = view ?: return
+                  val prefs = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+                  v.textColor = if (prefs.getBoolean("white", true)) Color.WHITE else Color.BLACK
+                  v.showPct = prefs.getBoolean("pct", false)
+                  v.netWithWifi = prefs.getBoolean("net_wifi", false)
+                  v.samsung = prefs.getBoolean("samsung", false)
+                  v.showBand = prefs.getBoolean("wifi_band", true)
+                  v.leftMargin = prefs.getInt("left", 36).toFloat()
+                  v.rightMargin = prefs.getInt("right", 30).toFloat()
+                  v.timeSize = prefs.getInt("tsize", 155) / 10f
+                  v.gapScale = prefs.getInt("gap", 100) / 100f
+                  // dikey konum (dp): artı değer çubuğu aşağı indirir
+                  val yPx = (prefs.getInt("yoff", 0) * ctx.resources.displayMetrics.density).toInt()
+                  lp?.let { if (it.y != yPx) { it.y = yPx; try { wm.updateViewLayout(v, it) } catch (e: Exception) { } } }
+                  v.iconScale = prefs.getInt("scale", 95) / 100f
+                  val pattern = if (DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm"
+                  v.timeText = SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
+                  val b = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                  if (b != null) {
+                      val lvl = b.getIntExtra(BatteryManager.EXTRA_LEVEL, 100); val sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                      v.battery = lvl * 100 / sc
+                      val st = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                      v.charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                  }
+                  v.saver = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+                  // zil sesi durumu (0 sessiz, 1 titreşim, 2 normal) ve mobil veri trafiği
+                  try { v.ringer = (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode } catch (e: Exception) { v.ringer = 2 }
+                  try {
+                      val rx = TrafficStats.getMobileRxBytes(); val tx = TrafficStats.getMobileTxBytes()
+                      v.dataDown = rx >= 0 && lastRx >= 0 && rx > lastRx
+                      v.dataUp = tx >= 0 && lastTx >= 0 && tx > lastTx
+                      lastRx = rx; lastTx = tx
+                  } catch (e: Exception) { v.dataDown = false; v.dataUp = false }
+
+                  // Görüşme: normal arama veya internet araması (WhatsApp vb.)
+                  val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                  var call = am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
+                  try {
+                      if (ctx.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                          val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+                          v.signal = (tm.signalStrength?.level ?: 4).coerceIn(0, 4)
+                          v.netType = netName(tm.dataNetworkType)
+                          @Suppress("DEPRECATION")
+                          if (tm.callState == TelephonyManager.CALL_STATE_OFFHOOK) call = true
+                      }
+                  } catch (e: Exception) { }
+                  v.inCall = call || prefs.getBoolean("call_test", false)
+                  v.recording = recording || prefs.getBoolean("rec_test", false)
+
+                  try {
+                      val cm = ctx.getSystemService(ConnectivityManager::class.java)
+                      var wc: NetworkCapabilities? = null
+                      @Suppress("DEPRECATION")
+                      for (n in cm.allNetworks) {
+                          val c2 = cm.getNetworkCapabilities(n) ?: continue
+                          if (c2.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                              c2.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) { wc = c2; break }
+                      }
+                      if (wc != null) {
+                          var rssi = Int.MIN_VALUE
+                          if (Build.VERSION.SDK_INT >= 29) rssi = wc.signalStrength
+                          if (rssi == Int.MIN_VALUE || rssi <= -127) {
+                              try {
+                                  @Suppress("DEPRECATION")
+                                  rssi = (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo.rssi
+                              } catch (e: Exception) { }
+                          }
+                          v.wifiLevel = when {
+                              rssi <= -127 || rssi >= -70 -> 2
+                              rssi >= -80 -> 1
+                              else -> 0
+                          }
+                      try {
+                          val f = (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo.frequency
+                          v.wifiBand = when { f >= 5925 -> "6"; f >= 4900 -> "5"; else -> "" }
+                      } catch (e: Exception) { v.wifiBand = "" }
+                      } else { v.wifiLevel = -1; v.wifiBand = "" }
+                  } catch (e: Exception) { v.wifiLevel = -1 }
+                  applyDots()
+                  v.invalidate()
+              }
+
+              private fun removeView() { view?.let { try { wm.removeView(it) } catch (_: Exception) {} }; view = null }
+          }
+          EOF
+          cat > app/src/main/java/com/xtech/iosstatusbar/StatusBarService.kt <<'EOF'
+          package com.xtech.iosstatusbar
+
+          import android.app.*
+          import android.content.Intent
+          import android.os.*
+          import android.view.WindowManager
+
+          // Normal (kilit ekranında görünmeyen) overlay servisi
+          class StatusBarService : Service() {
+              private var ctl: BarController? = null
+
+              override fun onBind(i: Intent?): IBinder? = null
+
+              override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+                  if (i?.action == "STOP") { stopSelf(); return START_NOT_STICKY }
+                  val nm = getSystemService(NotificationManager::class.java)
+                  nm.createNotificationChannel(NotificationChannel("sb", "Status Bar", NotificationManager.IMPORTANCE_MIN))
+                  val n = Notification.Builder(this, "sb").setSmallIcon(android.R.drawable.ic_dialog_info)
+                      .setContentTitle("iOS Status Bar aktif").build()
+                  if (Build.VERSION.SDK_INT >= 34)
+                      startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                  else startForeground(1, n)
+
+                  // Erişilebilirlik servisi açıksa çubuğu o çiziyor, ikinci çubuk çizme
+                  if (BarAccessibilityService.active) { stopSelf(); return START_NOT_STICKY }
+                  ctl?.stop()
+                  ctl = BarController(this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY).also { it.start() }
+                  return START_STICKY
+              }
+
+              override fun onDestroy() { ctl?.stop(); ctl = null; super.onDestroy() }
+          }
+          EOF
+          cat > app/src/main/java/com/xtech/iosstatusbar/BarAccessibilityService.kt <<'EOF'
+          package com.xtech.iosstatusbar
+
+          import android.accessibilityservice.AccessibilityService
+          import android.content.Intent
+          import android.view.WindowManager
+          import android.view.accessibility.AccessibilityEvent
+
+          // Erişilebilirlik overlay'i: kilit ekranında da görünebilir
+          class BarAccessibilityService : AccessibilityService() {
+              companion object { @Volatile var active = false }
+              private var ctl: BarController? = null
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  active = true
+                  stopService(Intent(this, StatusBarService::class.java))   // çift çubuk olmasın
+                  ctl?.stop()
+                  ctl = BarController(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY).also { it.start() }
+              }
+
+              override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+              override fun onInterrupt() {}
+
+              override fun onUnbind(intent: Intent?): Boolean {
+                  active = false; ctl?.stop(); ctl = null
+                  return super.onUnbind(intent)
+              }
+
+              override fun onDestroy() { active = false; ctl?.stop(); ctl = null; super.onDestroy() }
+          }
+          EOF
+          cat > app/src/main/java/com/xtech/iosstatusbar/MainActivity.kt <<'EOF'
+          package com.xtech.iosstatusbar
+
+          import android.app.Activity
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.view.Gravity
+          import android.widget.*
+
+          class MainActivity : Activity() {
+              override fun onCreate(s: Bundle?) {
+                  super.onCreate(s)
+                  val prefs = getSharedPreferences("cfg", MODE_PRIVATE)
+                  val d = resources.displayMetrics.density
+                  val pad = (24 * d).toInt()
+                  val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad * 2, pad, pad); gravity = Gravity.CENTER_HORIZONTAL }
+
+                  // Telefon durumu izni (LTE/5G yazısı ve gerçek sinyal için)
+                  if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED)
+                      requestPermissions(arrayOf(android.Manifest.permission.READ_PHONE_STATE), 1)
+
+                  fun sw(t: String, key: String, def: Boolean) = Switch(this).apply {
+                      text = t; isChecked = prefs.getBoolean(key, def); textSize = 16f
+                      setPadding(0, (8 * d).toInt(), 0, (8 * d).toInt())
+                      setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean(key, c).apply() }
+                  }
+                  fun slider(title: String, key: String, lo: Int, hi: Int, def: Int, unit: String, div: Float = 1f) {
+                      val cur = prefs.getInt(key, def)
+                      fun fmt(v: Int) = (if (div == 1f) v.toString() else (v / div).toString()) + unit
+                      val label = TextView(this).apply { textSize = 15f; setPadding(0, pad / 2, 0, 0); text = title + ": " + fmt(cur) }
+                      val seek = SeekBar(this).apply {
+                          this.max = hi - lo; progress = cur - lo
+                          setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                              override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                                  val v = p + lo
+                                  prefs.edit().putInt(key, v).apply()
+                                  label.text = title + ": " + fmt(v)
+                              }
+                              override fun onStartTrackingTouch(sb: SeekBar?) {}
+                              override fun onStopTrackingTouch(sb: SeekBar?) {}
+                          })
+                      }
+                      root.addView(label); root.addView(seek)
+                  }
+
+                  root.addView(TextView(this).apply { text = "iOS 26 Status Bar"; textSize = 24f; setPadding(0, 0, 0, pad / 2) })
+
+                  val fontOk = try { assets.list("")?.contains("SFProDisplay-Bold.ttf") == true } catch (e: Exception) { false }
+                  root.addView(TextView(this).apply {
+                      text = if (fontOk) "Yazı tipi: SF Pro Display Bold yüklü ✓" else "Yazı tipi: SF Pro bulunamadı, standart kalın yazı kullanılıyor ✗"
+                      textSize = 13f
+                  })
+
+                  root.addView(sw("Beyaz yazı (kapalıysa siyah)", "white", true))
+                  root.addView(sw("Şebeke yazısını (LTE/5G) Wi-Fi varken de göster", "net_wifi", false))
+                  root.addView(sw("Samsung tarzı (One UI) görünüm", "samsung", false))
+                  root.addView(sw("Samsung modunda Wi-Fi bant numarasını (5/6) göster", "wifi_band", true))
+                  root.addView(sw("Pil yüzdesini göster", "pct", false))
+
+                  root.addView(TextView(this).apply { text = "Konum ve boyut"; textSize = 14f; setPadding(0, pad / 2, 0, 0) })
+                  slider("Çubuğun dikey konumu (artı = aşağı)", "yoff", -20, 40, 0, " dp")
+                  slider("Saat sol boşluğu", "left", 10, 90, 36, " dp")
+                  slider("Sağ kenar boşluğu", "right", 5, 90, 30, " dp")
+                  slider("Saat boyutu", "tsize", 100, 260, 155, " sp", 10f)
+                  slider("Simge boyutu", "scale", 70, 140, 95, " %")
+                  slider("Simgeler arası boşluk", "gap", 50, 200, 100, " %")
+
+                  root.addView(TextView(this).apply { text = "Önizleme (deneme)"; textSize = 14f; setPadding(0, pad / 2, 0, 0) })
+                  root.addView(sw("Ekran kaydı gibi göster (kırmızı saat)", "rec_test", false))
+                  root.addView(sw("Görüşme gibi göster (yeşil saat)", "call_test", false))
+                  root.addView(sw("Mikrofon açık gibi göster (turuncu nokta)", "mic_test", false))
+                  root.addView(sw("Kamera açık gibi göster (yeşil nokta)", "cam_test", false))
+
+                  root.addView(TextView(this).apply { text = "Kilit ekranında görünmesi için aşağıdan erişilebilirliği aç, listede \"iOS Status Bar\" servisini etkinleştir."; textSize = 13f; setPadding(0, pad / 2, 0, 0) })
+                  root.addView(Button(this).apply {
+                      text = "Kilit ekranında göster (Erişilebilirlik)"
+                      setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                  })
+                  root.addView(Button(this).apply {
+                      text = "Başlat"
+                      setOnClickListener {
+                          if (BarAccessibilityService.active) {
+                              Toast.makeText(this@MainActivity, "Erişilebilirlik servisi açık, çubuk zaten aktif", Toast.LENGTH_SHORT).show()
+                              return@setOnClickListener
+                          }
+                          if (!Settings.canDrawOverlays(this@MainActivity)) {
+                              startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                          } else {
+                              startForegroundService(Intent(this@MainActivity, StatusBarService::class.java))
+                          }
+                      }
+                  })
+                  root.addView(Button(this).apply {
+                      text = "Durdur"
+                      setOnClickListener { startService(Intent(this@MainActivity, StatusBarService::class.java).setAction("STOP")) }
+                  })
+                  setContentView(ScrollView(this).apply { addView(root) })
+              }
+          }
+          EOF
+      - run: gradle assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IosStatusBar-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          
